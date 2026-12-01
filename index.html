@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Курьер: Доставка посылки</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: linear-gradient(160deg, #0b1220, #1e293b);
+    color: white;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+}
+
+.game-wrapper {
+    width: min(1000px, 100%);
+    padding: 10px;
+}
+
+h1 {
+    text-align: center;
+    margin-bottom: 8px;
+    font-size: 24px;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+}
+
+.info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.info span {
+    background: rgba(30, 41, 59, 0.9);
+    padding: 7px 12px;
+    border-radius: 8px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+}
+
+button {
+    border: none;
+    border-radius: 10px;
+    padding: 9px 14px;
+    background: linear-gradient(180deg, #3b82f6, #2563eb);
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #1e40af;
+}
+
+button:hover {
+    filter: brightness(1.1);
+}
+
+button:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #1e40af;
+}
+
+#game {
+    display: block;
+    width: 100%;
+    max-height: 65vh;
+    background: #87ceeb;
+    border: 3px solid #334155;
+    border-radius: 12px;
+    touch-action: none;
+}
+
+.help {
+    text-align: center;
+    margin-top: 8px;
+    font-size: 14px;
+    color: #cbd5e1;
+}
+
+/* Мобильное управление */
+.mobile-controls {
+    display: none;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.control-group {
+    display: flex;
+    gap: 10px;
+}
+
+.mobile-btn {
+    width: 68px;
+    height: 58px;
+    font-size: 24px;
+    background: linear-gradient(180deg, #475569, #334155);
+    color: white;
+    border: 1px solid #64748b;
+    box-shadow: 0 3px 0 #0f172a;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mobile-btn.jump {
+    width: 100px;
+    background: linear-gradient(180deg, #22c55e, #16a34a);
+    border-color: #4ade80;
+    box-shadow: 0 3px 0 #14532d;
+    font-size: 16px;
+}
+
+.mobile-btn.pressed {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #0f172a;
+    filter: brightness(1.25);
+}
+
+@media (max-width: 700px) {
+    h1 { font-size: 19px; }
+    .info { font-size: 13px; }
+    .info button { padding: 7px 9px; }
+    .mobile-controls { display: flex; }
+    .help { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="game-wrapper">
+    <h1>📦 Курьер: Доставка посылки</h1>
+
+    <div class="info">
+        <span>📦 Посылки: <b id="items">0/3</b></span>
+        <span>⭐ Счёт: <b id="score">0</b></span>
+        <span>🏆 Рекорд: <b id="record">0</b></span>
+        <div>
+            <button id="startBtn">Старт</button>
+            <button id="pauseBtn">Пауза</button>
+            <button id="restartBtn">Заново</button>
+        </div>
+    </div>
+
+    <canvas id="game" width="1000" height="560"></canvas>
+
+    <div class="help">
+        ← → / A D — движение &nbsp;&nbsp; SPACE / W / ↑ — прыжок
+    </div>
+
+    <div class="mobile-controls">
+        <div class="control-group">
+            <button class="mobile-btn" id="leftBtn">◀</button>
+            <button class="mobile-btn" id="rightBtn">▶</button>
+        </div>
+        <button class="mobile-btn jump" id="jumpBtn">ПРЫЖОК</button>
+    </div>
+</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+const gravity = 1800;
+const moveSpeed = 320;
+const jumpPower = 680;
+
+let gameState = "menu";
+let score = 0;
+let collected = 0;
+let lastTime = 0;
+let animationId = null;
+let time = 0; // общее время для анимаций
+
+let keys = { left: false, right: false };
+
+let record = Number(localStorage.getItem("deliveryRecord")) || 0;
+document.getElementById("record").textContent = record;
+
+const player = {
+    x: 70, y: 430, width: 35, height: 45,
+    vx: 0, vy: 0,
+    grounded: false,
+    facing: 1,        // 1 — вправо, -1 — влево
+    walkPhase: 0,     // фаза шага для анимации
+    squash: 0         // эффект приземления
+};
+
+const platforms = [
+    { x: 0,   y: 510, width: 1000, height: 50 },
+    { x: 150, y: 420, width: 160, height: 20 },
+    { x: 370, y: 350, width: 150, height: 20 },
+    { x: 580, y: 430, width: 150, height: 20 },
+    { x: 780, y: 330, width: 140, height: 20 }
+];
+
+const items = [
+    { x: 220, y: 380, width: 25, height: 25, collected: false },
+    { x: 430, y: 310, width: 25, height: 25, collected: false },
+    { x: 835, y: 290, width: 25, height: 25, collected: false }
+];
+
+const danger = { x: 310, y: 490, width: 60, height: 20 };
+const finish = { x: 930, y: 250, width: 40, height: 80 };
+
+// Частицы (искры при сборе, пыль при беге/приземлении)
+let particles = [];
+
+function spawnParticles(x, y, color, count, spread) {
+    for (let i = 0; i < count; i++) {
+        particles.push({
+            x: x, y: y,
+            vx: (Math.random() - 0.5) * spread,
+            vy: -Math.random() * spread * 0.8 - 40,
+            life: 0.6 + Math.random() * 0.4,
+            maxLife: 1,
+            color: color,
+            size: 2 + Math.random() * 3
+        });
+    }
+}
+
+// ==============================
+// КЛАВИАТУРА
+// ==============================
+
+window.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") keys.left = true;
+    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") keys.right = true;
+    if (e.key === "ArrowUp" || e.key.toLowerCase() === "w" || e.code === "Space") {
+        jump();
+        e.preventDefault();
+    }
+    if (e.key === "Escape") togglePause();
+});
+
+window.addEventListener("keyup", function (e) {
+    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") keys.left = false;
+    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") keys.right = false;
+});
+
+// ==============================
+// МОБИЛЬНОЕ УПРАВЛЕНИЕ
+// Pointer Events вместо touch/mouse —
+// это и была причина, почему кнопки
+// не работали на телефоне.
+// ==============================
+
+function holdButton(element, key) {
+    element.style.touchAction = "none";
+
+    element.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        element.setPointerCapture(e.pointerId);
+        keys[key] = true;
+        element.classList.add("pressed");
+    });
+
+    function release(e) {
+        keys[key] = false;
+        element.classList.remove("pressed");
+    }
+
+    element.addEventListener("pointerup", release);
+    element.addEventListener("pointercancel", release);
+    element.addEventListener("lostpointercapture", release);
+    element.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+}
+
+holdButton(document.getElementById("leftBtn"), "left");
+holdButton(document.getElementById("rightBtn"), "right");
+
+const jumpButton = document.getElementById("jumpBtn");
+
+jumpButton.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    jumpButton.setPointerCapture(e.pointerId);
+    jumpButton.classList.add("pressed");
+    jump();
+});
+
+["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) {
+    jumpButton.addEventListener(ev, function () {
+        jumpButton.classList.remove("pressed");
+    });
+});
+
+// ==============================
+// ПРЫЖОК
+// ==============================
+
+function jump() {
+    if (player.grounded && gameState === "playing") {
+        player.vy = -jumpPower;
+        player.grounded = false;
+        player.squash = -0.25;
+        spawnParticles(player.x + player.width / 2, player.y + player.height, "#e2e8f0", 6, 160);
+    }
+}
+
+// ==============================
+// СТОЛКНОВЕНИЯ
+// ==============================
+
+function isColliding(a, b) {
+    return (
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y
+    );
+}
+
+// ==============================
+// СБРОС / СТАРТ / ПАУЗА
+// ==============================
+
+function resetGame() {
+    player.x = 70;
+    player.y = 430;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = false;
+    player.facing = 1;
+    player.squash = 0;
+    collected = 0;
+    score = 0;
+    particles = [];
+    items.forEach(function (item) { item.collected = false; });
+    updateUI();
+}
+
+function startGame() {
+    resetGame();
+    gameState = "playing";
+    lastTime = performance.now();
+    if (!animationId) animationId = requestAnimationFrame(gameLoop);
+}
+
+function togglePause() {
+    if (gameState === "playing") {
+        gameState = "paused";
+    } else if (gameState === "paused") {
+        gameState = "playing";
+        lastTime = performance.now();
+    }
+}
+
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("pauseBtn").addEventListener("click", togglePause);
+document.getElementById("restartBtn").addEventListener("click", startGame);
+
+document.addEventListener("visibilitychange", function () {
+    if (document.hidden && gameState === "playing") gameState = "paused";
+    lastTime = performance.now();
+});
+
+// ==============================
+// ОБНОВЛЕНИЕ
+// ==============================
+
+function update(dt) {
+    player.vx = 0;
+    if (keys.left) { player.vx = -moveSpeed; player.facing = -1; }
+    if (keys.right) { player.vx = moveSpeed; player.facing = 1; }
+
+    // Анимация ходьбы + пыль
+    if (player.vx !== 0 && player.grounded) {
+        player.walkPhase += dt * 12;
+        if (Math.random() < 0.15) {
+            spawnParticles(player.x + player.width / 2, player.y + player.height, "#d9c9a3", 1, 60);
+        }
+    } else {
+        player.walkPhase = 0;
+    }
+
+    player.x += player.vx * dt;
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.width > WIDTH) player.x = WIDTH - player.width;
+
+    player.vy += gravity * dt;
+    const oldY = player.y;
+    player.y += player.vy * dt;
+    player.grounded = false;
+
+    for (const platform of platforms) {
+        const wasAbove = oldY + player.height <= platform.y;
+        const isFalling = player.vy >= 0;
+        const horizontalOverlap =
+            player.x + player.width > platform.x &&
+            player.x < platform.x + platform.width;
+        const verticalCollision =
+            player.y + player.height >= platform.y &&
+            player.y + player.height <= platform.y + platform.height + 15;
+
+        if (wasAbove && isFalling && horizontalOverlap && verticalCollision) {
+            if (player.vy > 500) player.squash = 0.35; // приземление
+            player.y = platform.y - player.height;
+            player.vy = 0;
+            player.grounded = true;
+        }
+    }
+
+    player.squash *= (1 - dt * 8);
+
+    // Сбор посылок
+    for (const item of items) {
+        if (!item.collected && isColliding(player, item)) {
+            item.collected = true;
+            collected++;
+            score += 100;
+            spawnParticles(item.x + 12, item.y + 12, "#fbbf24", 14, 260);
+            updateUI();
+        }
+    }
+
+    if (isColliding(player, danger)) { loseGame(); return; }
+    if (player.y > HEIGHT + 100) { loseGame(); return; }
+
+    if (isColliding(player, finish) && collected === items.length) { winGame(); return; }
+
+    // Частицы
+    for (const p of particles) {
+        p.vy += 600 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+    }
+    particles = particles.filter(function (p) { return p.life > 0; });
+}
+
+function winGame() {
+    gameState = "win";
+    score += 500;
+    spawnParticles(player.x + 17, player.y, "#fbbf24", 30, 400);
+    if (score > record) { record = score; localStorage.setItem("deliveryRecord", record); }
+    updateUI();
+}
+
+function loseGame() {
+    gameState = "lose";
+    if (score > record) { record = score; localStorage.setItem("deliveryRecord", record); }
+    updateUI();
+}
+
+function updateUI() {
+    document.getElementById("items").textContent = collected + "/" + items.length;
+    document.getElementById("score").textContent = score;
+    document.getElementById("record").textContent = record;
+}
+
+// ==============================
+// РИСОВАНИЕ
+// ==============================
+
+function draw() {
+    drawSky();
+    drawMountains();
+    drawClouds();
+    drawGroundHills();
+
+    for (const platform of platforms) drawPlatform(platform);
+    drawDanger();
+    drawTrees();
+
+    for (const item of items) if (!item.collected) drawItem(item);
+    drawFinish();
+    drawPlayer();
+    drawParticles();
+
+    if (gameState === "menu") drawMessage("📦 ДОСТАВКА ПОСЫЛКИ", "Нажми «Старт», чтобы начать");
+    if (gameState === "paused") drawMessage("⏸ ПАУЗА", "Нажми «Пауза», чтобы продолжить");
+    if (gameState === "win") drawMessage("🎉 ДОСТАВКА ЗАВЕРШЕНА!", "Ты собрал все посылки и достиг финиша");
+    if (gameState === "lose") drawMessage("💥 ДОСТАВКА ПРОВАЛЕНА", "Нажми «Заново», чтобы попробовать ещё раз");
+}
+
+function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    g.addColorStop(0, "#1e5fb8");
+    g.addColorStop(0.45, "#5aa7e8");
+    g.addColorStop(1, "#cfeaff");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Солнце с мягким свечением
+    const sunX = 860, sunY = 80;
+    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 90);
+    glow.addColorStop(0, "rgba(255,240,180,0.9)");
+    glow.addColorStop(1, "rgba(255,240,180,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 90, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff3c4";
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 32, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawMountains() {
+    // Дальний план
+    ctx.fillStyle = "rgba(71,105,155,0.55)";
+    ctx.beginPath();
+    ctx.moveTo(0, 480);
+    ctx.lineTo(120, 320);
+    ctx.lineTo(260, 460);
+    ctx.lineTo(420, 300);
+    ctx.lineTo(600, 470);
+    ctx.lineTo(760, 340);
+    ctx.lineTo(920, 470);
+    ctx.lineTo(WIDTH, 400);
+    ctx.lineTo(WIDTH, 560);
+    ctx.lineTo(0, 560);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ближний план
+    ctx.fillStyle = "rgba(56,86,130,0.5)";
+    ctx.beginPath();
+    ctx.moveTo(-50, 560);
+    ctx.lineTo(100, 420);
+    ctx.lineTo(300, 560);
+    ctx.lineTo(500, 430);
+    ctx.lineTo(720, 560);
+    ctx.lineTo(880, 460);
+    ctx.lineTo(1050, 560);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawClouds() {
+    const drift = (time * 8) % (WIDTH + 200) - 100;
+    drawCloud(drift, 80, 0.85);
+    drawCloud((drift + 400) % (WIDTH + 200) - 50, 130, 0.7);
+    drawCloud((drift + 750) % (WIDTH + 200) - 50, 60, 1);
+}
+
+function drawCloud(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.arc(25, -10, 30, 0, Math.PI * 2);
+    ctx.arc(55, 0, 22, 0, Math.PI * 2);
+    ctx.arc(30, 10, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawGroundHills() {
+    // Декоративные холмы под землёй
+    ctx.fillStyle = "#1f7a34";
+    ctx.beginPath();
+    ctx.moveTo(0, 545);
+    ctx.quadraticCurveTo(250, 500, 500, 545);
+    ctx.quadraticCurveTo(750, 585, 1000, 545);
+    ctx.lineTo(1000, 560);
+    ctx.lineTo(0, 560);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawPlatform(p) {
+    // Земля/камень
+    ctx.fillStyle = "#7c4a21";
+    ctx.fillRect(p.x, p.y + 6, p.width, p.height);
+    // Трава сверху
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(p.x, p.y, p.width, 8);
+    ctx.fillStyle = "#16a34a";
+    ctx.fillRect(p.x, p.y + 8, p.width, 4);
+    // Травинки
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = p.x + 6; x < p.x + p.width - 4; x += 14) {
+        ctx.moveTo(x, p.y);
+        ctx.lineTo(x + 2, p.y - 5 - Math.sin(time * 2 + x) * 2);
+    }
+    ctx.stroke();
+    // Крапинки на земле
+    ctx.fillStyle = "rgba(0,0,0,0.15)";
+    for (let x = p.x + 10; x < p.x + p.width - 8; x += 22) {
+        ctx.fillRect(x, p.y + 14, 6, 4);
+    }
+    // Тень
+    ctx.fillStyle = "rgba(0,0,0,0.2)";
+    ctx.fillRect(p.x, p.y + p.height, p.width, 4);
+}
+
+function drawDanger() {
+    ctx.fillStyle = "#7f1d1d";
+    ctx.fillRect(danger.x, danger.y, danger.width, danger.height);
+    for (let x = danger.x; x < danger.x + danger.width; x += 15) {
+        const g = ctx.createLinearGradient(x, danger.y - 12, x + 14, danger.y);
+        g.addColorStop(0, "#fecaca");
+        g.addColorStop(1, "#ef4444");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x, danger.y);
+        ctx.lineTo(x + 7, danger.y - 12);
+        ctx.lineTo(x + 14, danger.y);
+        ctx.closePath();
+        ctx.fill();
+    }
+    // Пульсирующее предупреждение
+    ctx.fillStyle = "rgba(239,68,68," + (0.25 + Math.sin(time * 5) * 0.15) + ")";
+    ctx.beginPath();
+    ctx.arc(danger.x + danger.width / 2, danger.y - 22, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("!", danger.x + danger.width / 2, danger.y - 17);
+    ctx.textAlign = "left";
+}
+
+function drawTrees() {
+    // Фоновые деревья на нижней платформе
+    drawTree(60, 510, 1);
+    drawTree(480, 510, 0.8);
+    drawTree(700, 510, 1.1);
+}
+
+function drawTree(x, baseY, scale) {
+    ctx.save();
+    ctx.translate(x, baseY);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#6b3e1d";
+    ctx.fillRect(-5, -42, 10, 42);
+    ctx.fillStyle = "#15803d";
+    ctx.beginPath();
+    ctx.arc(0, -58, 24, 0, Math.PI * 2);
+    ctx.arc(-16, -46, 17, 0, Math.PI * 2);
+    ctx.arc(16, -46, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.15)";
+    ctx.beginPath();
+    ctx.arc(-8, -62, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawItem(item) {
+    const bob = Math.sin(time * 3 + item.x) * 4;
+    const x = item.x, y = item.y + bob;
+
+    // Тень
+    ctx.fillStyle = "rgba(0,0,0,0.2)";
+    ctx.beginPath();
+    ctx.ellipse(x + 12, item.y + item.height + 8, 12, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Свечение
+    const glow = ctx.createRadialGradient(x + 12, y + 12, 4, x + 12, y + 12, 30);
+    glow.addColorStop(0, "rgba(251,191,36,0.4)");
+    glow.addColorStop(1, "rgba(251,191,36,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x + 12, y + 12, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Коробка
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillRect(x, y, item.width, item.height);
+    ctx.strokeStyle = "#78350f";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, item.width, item.height);
+    ctx.fillStyle = "#92400e";
+    ctx.fillRect(x + 10, y, 5, item.height);
+    ctx.fillRect(x, y + 10, item.width, 5);
+    // Блик
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.fillRect(x + 3, y + 3, 6, 5);
+}
+
+function drawFinish() {
+    const fx = finish.x, fy = finish.y;
+    // Флагшток
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(fx, fy, 5, finish.height);
+    ctx.fillStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.arc(fx + 2, fy - 4, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Развевающийся флаг
+    const wave = Math.sin(time * 4) * 4;
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.moveTo(fx + 5, fy + 2);
+    ctx.quadraticCurveTo(fx + 22, fy + 2 + wave, fx + 40, fy + 2);
+    ctx.lineTo(fx + 40, fy + 22);
+    ctx.quadraticCurveTo(fx + 22, fy + 22 + wave, fx + 5, fy + 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 13px Arial";
+    ctx.fillText("GOAL", fx + 8, fy + 16);
+
+    // Зона финиша
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.setLineDash([5, 5]);
+    ctx.strokeRect(fx + 2, fy, 38, finish.height);
+    ctx.setLineDash([]);
+}
+
+function drawPlayer() {
+    const sq = player.squash;
+    const scaleX = 1 + sq * 0.5;
+    const scaleY = 1 - sq * 0.5;
+    const cx = player.x + player.width / 2;
+    const by = player.y + player.height;
+
+    // Тень на земле под игроком
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath();
+    ctx.ellipse(cx, by + 2, 18 * (player.grounded ? 1 : 0.6), 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(cx, by);
+    ctx.scale(scaleX * player.facing, scaleY);
+    ctx.translate(-player.width / 2, -player.height);
+
+    const bob = player.grounded && player.vx !== 0 ? Math.abs(Math.sin(player.walkPhase)) * 3 : 0;
+    const px = 0, py = bob;
+
+    // Ноги (шагают)
+    ctx.fillStyle = "#1e3a8a";
+    const legSwing = Math.sin(player.walkPhase) * 4;
+    ctx.fillRect(px + 5 + (player.vx !== 0 ? legSwing : 0), py + player.height - 10, 9, 10);
+    ctx.fillRect(px + 21 - (player.vx !== 0 ? legSwing : 0), py + player.height - 10, 9, 10);
+
+    // Тело — куртка курьера
+    const bodyGrad = ctx.createLinearGradient(px, py + 10, px, py + player.height);
+    bodyGrad.addColorStop(0, "#3b82f6");
+    bodyGrad.addColorStop(1, "#1d4ed8");
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(px + 2, py + 8, player.width - 4, player.height - 18);
+
+    // Сумка курьера через плечо
+    ctx.fillStyle = "#92400e";
+    ctx.fillRect(px + 20, py + 14, 13, 12);
+    ctx.strokeStyle = "#78350f";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px + 8, py + 10);
+    ctx.lineTo(px + 22, py + 16);
+    ctx.stroke();
+
+    // Логотип
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 14px Arial";
+    ctx.fillText("P", px + 11, py + 28);
+
+    // Голова
+    ctx.fillStyle = "#f5cfa0";
+    ctx.beginPath();
+    ctx.arc(px + 17, py - 5, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Кепка
+    ctx.fillStyle = "#dc2626";
+    ctx.beginPath();
+    ctx.arc(px + 17, py - 9, 13, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(px + 17, py - 12, 18, 4); // козырёк
+
+    // Глаза (смотрят по направлению)
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(px + 19, py - 7, 3, 3);
+    ctx.fillRect(px + 26, py - 7, 3, 3);
+
+    // Улыбка
+    ctx.strokeStyle = "#111827";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(px + 23, py - 1, 4, 0.1, Math.PI - 0.1);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawParticles() {
+    for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+}
+
+function drawMessage(title, subtitle) {
+    const boxW = 640, boxH = 150;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+    ctx.fillRect(WIDTH / 2 - boxW / 2, 190, boxW, boxH);
+    ctx.strokeStyle = "rgba(96,165,250,0.7)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(WIDTH / 2 - boxW / 2, 190, boxW, boxH);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.font = "bold 32px Arial";
+    ctx.fillText(title, WIDTH / 2, 240);
+    ctx.font = "18px Arial";
+    ctx.fillText(subtitle, WIDTH / 2, 280);
+    ctx.textAlign = "left";
+}
+
+// ==============================
+// ИГРОВОЙ ЦИКЛ
+// ==============================
+
+function gameLoop(timestamp) {
+    animationId = requestAnimationFrame(gameLoop);
+
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.033);
+    lastTime = timestamp;
+    time += dt;
+
+    if (gameState === "playing") update(dt);
+
+    draw();
+}
+
+updateUI();
+lastTime = performance.now();
+animationId = requestAnimationFrame(gameLoop);
+</script>
+
+</body>
+</html>
+
